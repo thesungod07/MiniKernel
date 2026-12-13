@@ -34,8 +34,6 @@ static bool is_privileged(uint32_t op)
     return (op == OP_HLT || op == OP_CLI || op == OP_STI);
 }
 
-/* Deliver at most one pending interrupt. Traps (vectors 1..) come first and
- * the timer (vector 0) last, so a trap is never overtaken by a tick. */
 static void dispatch(cpu_t *ptr)
 {
     for (int k = 1; k <= NVECTORS; k++)

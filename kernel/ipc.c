@@ -27,15 +27,11 @@ static bool sig_zf[MAX_PROCS];
 
 static int slot_of(const pcb_t *p) { return (int)(p - proc_table); }
 
-/* A blocking syscall that cannot finish yet backs the PC up one instruction,
- * so the SYSCALL runs again when the process is woken (the "retry" style). */
 static void block_and_retry(cpu_t *c, const void *chan)
 {
     c->saved_pc -= 1;
     sched_block_on(c, chan);
 }
-
-/* ---------------- pipes ---------------- */
 
 int pipe_create(void)
 {
@@ -87,11 +83,6 @@ static void sys_pipe_close(cpu_t *c)
     sched_wake_all(&pipes[id]);
 }
 
-/* ---------------- shared memory ---------------- */
-/* A segment is owned by the kernel and accessed through syscalls (the simulated
- * MMU only has one base/limit pair per process, so it cannot map two processes
- * onto the same frames). */
-
 int shm_create(int words)
 {
     if (words <= 0 || words > SEG_WORDS) { return -1; }
@@ -122,8 +113,6 @@ static void sys_shm_write(cpu_t *c)
     segs[id].words[idx] = value;
     c->reg[0] = 0;
 }
-
-/* ---------------- message queues ---------------- */
 
 int msgq_create(void)
 {
@@ -170,8 +159,6 @@ static void sys_msg_recv(cpu_t *c)
     block_and_retry(c, q);
 }
 
-/* ---------------- signals ---------------- */
-
 static void sys_sigaction(cpu_t *c)
 {
     uint32_t sig = c->reg[1], handler = c->reg[2];
@@ -187,21 +174,19 @@ static void sys_kill(cpu_t *c)
 
     if (t == NULL || t->state == PROC_TERMINATED || sig == 0 || sig >= NSIG) { c->reg[0] = (uint32_t)-1; return; }
 
-    c->reg[0] = 0;                              /* set the result before anything can switch process */
+    c->reg[0] = 0;
     int s = slot_of(t);
 
     if (sig == SIGKILL || sig_handler[s][sig] == 0)
     {
-        sched_terminate(c, t, -1);              /* default action: terminate */
+        sched_terminate(c, t, -1);
         return;
     }
 
     sig_pending[s] |= 1u << sig;
-    sched_interrupt_sleep(t);                   /* a signal ends a sleep early */
+    sched_interrupt_sleep(t);
 }
 
-/* Called whenever a process is about to resume: if a signal is pending, run its
- * handler first. The interrupted registers and PC are kept until SIGRETURN. */
 static void signal_deliver(cpu_t *c, pcb_t *p)
 {
     int s = slot_of(p);
@@ -230,8 +215,6 @@ static void sys_sigreturn(cpu_t *c)
     c->saved_pc = sig_pc[s];
     in_handler[s] = 0;
 }
-
-/* ---------------- setup ---------------- */
 
 void ipc_init(void)
 {

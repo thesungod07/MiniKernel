@@ -15,26 +15,26 @@ static uint64_t last_account, now_cycles, slice_used;
 static int slice_restart;
 static pcb_t idle_proc;
 
-static uint64_t queued_at[MAX_PROCS];     /* when the process joined its ready queue (FIFO order) */
+static uint64_t queued_at[MAX_PROCS];
 static uint64_t age_stamp[MAX_PROCS];
 static uint64_t wake_at[MAX_PROCS];
 static uint64_t blocked_at[MAX_PROCS];
 static uint64_t io_time[MAX_PROCS];
-static int level[MAX_PROCS];              /* MLFQ level */
-static int eff_prio[MAX_PROCS];           /* effective priority (aging, inheritance) */
+static int level[MAX_PROCS];
+static int eff_prio[MAX_PROCS];
 static int sleeping[MAX_PROCS];
 static const void *wait_chan[MAX_PROCS];
 
 static uint64_t busy_cycles, switch_count, last_boost, last_monitor, monitor_interval;
 static void (*monitor_fn)(cpu_t *);
 static void (*resume_hook)(cpu_t *, pcb_t *);
-static void (*exit_hook)(pcb_t *);
+#define MAX_EXIT_HOOKS 4
+static void (*exit_hooks[MAX_EXIT_HOOKS])(pcb_t *);
+static int exit_hook_count;
 static syscall_fn syscall_table[SYSCALL_MAX];
 
 static int gantt_log[GANTT_MAX];
 static int gantt_len;
-
-/* ---------- small helpers ---------- */
 
 static int slot_of(const pcb_t *p) { return (int)(p - proc_table); }
 static bool is_real(const pcb_t *p) { return p != NULL && p->pid != 0; }
@@ -62,8 +62,6 @@ static bool work_left(void)
     }
     return false;
 }
-
-/* ---------- bookkeeping ---------- */
 
 static void account(cpu_t *c)
 {
@@ -138,14 +136,11 @@ static void mlfq_boost(const cpu_t *c)
     for (int i = 0; i < MAX_PROCS; i++) { level[i] = 0; }
 }
 
-/* ---------- algorithms ---------- */
-
 static uint64_t key_arrival(const pcb_t *p)   { return p->arrival_time; }
 static uint64_t key_burst(const pcb_t *p)     { return p->burst_time; }
 static uint64_t key_remaining(const pcb_t *p) { return p->remaining_time; }
 static uint64_t key_priority(const pcb_t *p)  { return (uint64_t)eff_prio[slot_of(p)]; }
 
-/* Smallest key wins; the running process wins ties so equal keys never preempt. */
 static pcb_t *pick_min(uint64_t (*key)(const pcb_t *))
 {
     pcb_t *best = running_real();
@@ -183,8 +178,6 @@ static pcb_t *pick_rr(void)
     return NULL;
 }
 
-/* Multilevel queue: level 0 (priority 0) is round robin and always beats
- * level 1 (any other priority), which is plain FCFS. */
 static int mlq_level(const pcb_t *p) { return p->priority == 0 ? 0 : 1; }
 
 static pcb_t *level_pick(int lvl, const pcb_t *exclude, int by_arrival)
@@ -224,8 +217,6 @@ static pcb_t *pick_mlq(void)
     return level_pick(1, NULL, 1);
 }
 
-/* Multilevel feedback queue: new jobs start at level 0, a job that uses its
- * whole quantum is demoted, and everything is boosted back up periodically. */
 static pcb_t *pick_mlfq(void)
 {
     pcb_t *cur = running_real();
@@ -271,8 +262,6 @@ const scheduler_t sched_batch      = { "Batch (CPU held in I/O)", pick_fcfs, 0, 
 const scheduler_t sched_multiprog  = { "Multiprogramming",    pick_fcfs, 0, 0, 0, 0 };
 const scheduler_t sched_timeshare  = { "Time-sharing (RR q=4)", pick_rr, 1, 4, 0, 0 };
 
-/* ---------- switching ---------- */
-
 static void run_next(cpu_t *c)
 {
     pcb_t *next;
@@ -310,7 +299,7 @@ static void finish_proc(cpu_t *c, pcb_t *p, int code)
     p->exit_code = code;
     sleeping[s] = 0;
     wait_chan[s] = NULL;
-    if (exit_hook != NULL) { exit_hook(p); }
+    for (int k = 0; k < exit_hook_count; k++) { exit_hooks[k](p); }
 }
 
 void sched_terminate(cpu_t *c, pcb_t *p, int code)
@@ -382,14 +371,29 @@ pcb_t *sched_find_pid(int pid)
 
 void sched_set_monitor(void (*fn)(cpu_t *), uint64_t interval) { monitor_fn = fn; monitor_interval = interval; }
 void sched_set_resume_hook(void (*fn)(cpu_t *, pcb_t *)) { resume_hook = fn; }
-void sched_set_exit_hook(void (*fn)(pcb_t *)) { exit_hook = fn; }
+void sched_set_exit_hook(void (*fn)(pcb_t *))
+{
+    for (int k = 0; k < exit_hook_count; k++) { if (exit_hooks[k] == fn) { return; } }
+    if (exit_hook_count < MAX_EXIT_HOOKS) { exit_hooks[exit_hook_count++] = fn; }
+}
+
+void sched_make_ready(const cpu_t *c, pcb_t *p)
+{
+    int s = slot_of(p);
+    p->state = PROC_READY;
+    queued_at[s] = c->cycles;
+    level[s] = 0;
+    eff_prio[s] = p->priority;
+    age_stamp[s] = c->cycles;
+    sleeping[s] = 0;
+    wait_chan[s] = NULL;
+    io_time[s] = 0;
+}
 
 void syscall_register(unsigned num, syscall_fn fn)
 {
     if (num < SYSCALL_MAX) { syscall_table[num] = fn; }
 }
-
-/* ---------- interrupt handlers ---------- */
 
 static void isr_sched_timer(cpu_t *c, int vec)
 {
@@ -417,7 +421,7 @@ static void isr_sched_syscall(cpu_t *c, int vec)
 {
     (void)vec;
     account(c);
-    admit(c);               /* a job that arrives at this very cycle must be visible to the pick */
+    admit(c);
     wake_sleepers(c);
 
     uint32_t n = c->reg[0];
@@ -465,11 +469,10 @@ static void isr_sched_syscall(cpu_t *c, int vec)
     if (!c->halted && resume_hook != NULL && running_real() != NULL) { resume_hook(c, current_proc); }
 }
 
-/* ---------- setup ---------- */
-
 void sched_init(cpu_t *c, const scheduler_t *s)
 {
     sched = s;
+    exit_hook_count = 0;
 
     kernel_install_handlers(c);
     c->ivt[VEC_TIMER] = isr_sched_timer;
@@ -515,8 +518,6 @@ void sched_start(cpu_t *c)
     c->mode = MODE_USER;
     c->int_enabled = true;
 }
-
-/* ---------- statistics ---------- */
 
 uint64_t sched_busy_cycles(void) { return busy_cycles; }
 uint64_t sched_switches(void) { return switch_count; }

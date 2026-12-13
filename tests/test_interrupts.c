@@ -27,7 +27,7 @@ static void redirect(cpu_t *c, int vec)
     c->saved_pc = 0x50;
 }
 
-static void reset(void) { cpu_init(&cpu); calls = 0; }
+static void reset(void) { cpu_init(&cpu); cpu.base = 0; cpu.limit = RAM_WORDS; calls = 0; }
 
 int main(void)
 {

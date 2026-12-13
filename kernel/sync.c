@@ -31,7 +31,6 @@ int kmutex_create(void)
 
 void sync_set_inheritance(int on) { inheritance = on; }
 
-/* wait(): decrement; if the value went negative, sleep until a signal hands over. */
 static void sys_sem_wait(cpu_t *c)
 {
     uint32_t id = c->reg[1];
@@ -39,7 +38,7 @@ static void sys_sem_wait(cpu_t *c)
 
     ksem_t *s = &sems[id];
     s->value--;
-    c->reg[0] = 0;                              /* the result is final even if we block */
+    c->reg[0] = 0;
     if (s->value < 0) { sched_block_on(c, s); }
 }
 
@@ -67,7 +66,7 @@ static void sys_mutex_lock(cpu_t *c)
         c->reg[0] = 0;
         return;
     }
-    if (m->owner_pid == current_proc->pid) { c->reg[0] = (uint32_t)-1; return; }   /* not recursive */
+    if (m->owner_pid == current_proc->pid) { c->reg[0] = (uint32_t)-1; return; }
 
     if (inheritance)
     {
@@ -76,7 +75,7 @@ static void sys_mutex_lock(cpu_t *c)
         if (owner != NULL && mine < sched_get_eff_prio(owner)) { sched_set_eff_prio(owner, mine); }
     }
 
-    c->reg[0] = 0;                              /* ownership is handed over by unlock */
+    c->reg[0] = 0;
     sched_block_on(c, m);
 }
 
@@ -92,7 +91,7 @@ static void sys_mutex_unlock(cpu_t *c)
     if (inheritance) { sched_set_eff_prio(current_proc, current_proc->priority); }
 
     int next = sched_wake_one(m);
-    if (next != 0) { m->owner_pid = next; }     /* direct hand-over to the oldest waiter */
+    if (next != 0) { m->owner_pid = next; }
     else { m->locked = 0; m->owner_pid = 0; }
 }
 

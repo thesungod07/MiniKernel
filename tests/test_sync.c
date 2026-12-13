@@ -20,7 +20,6 @@ static void setup(const scheduler_t *s)
 static void go(void) { sched_start(&cpu); cpu_run(&cpu, 300000); }
 static uint32_t mem(int proc_index, int addr) { return cpu.ram[proc_table[proc_index].base + addr]; }
 
-/* increments shared word 0 n times: read, add one, write back */
 static void counter_prog(prog_t *p, int seg, int n, int sem)
 {
     pb_init(p);
@@ -30,7 +29,7 @@ static void counter_prog(prog_t *p, int seg, int n, int sem)
     pb_sys(p, SYS_SHM_READ, seg, 0, PB_NONE);
     pb_emit(p, ADD(0, 5));
     pb_emit(p, MOV(3, 0));
-    pb_sys(p, SYS_SHM_WRITE, seg, 0, PB_NONE);                 /* value is in R3 */
+    pb_sys(p, SYS_SHM_WRITE, seg, 0, PB_NONE);
     if (sem >= 0) pb_sys(p, SYS_SEM_SIGNAL, sem, PB_NONE, PB_NONE);
     pb_emit(p, SUB(6, 5));
     pb_emit(p, CMP(6, 4));
@@ -41,7 +40,7 @@ static void counter_prog(prog_t *p, int seg, int n, int sem)
 int main(void)
 {
     scheduler_t rr = sched_rr;
-    rr.quantum = 11;   /* whether a race shows up depends on where the preemptions fall */
+    rr.quantum = 11;
 
     printf("race condition: two processes each add 1 to a shared counter 40 times\n");
     {

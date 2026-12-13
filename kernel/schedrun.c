@@ -8,12 +8,12 @@ static void build_job(prog_t *p, const job_t *j)
 {
     pb_init(p);
     int total = j->burst;
-    int body_end = total - 2;                       /* last two instructions are the exit */
+    int body_end = total - 2;
 
     if (j->io_len > 0)
     {
         pb_nops(p, j->io_at);
-        pb_sys(p, SYS_SLEEP, j->io_len, PB_NONE, PB_NONE);     /* LDI, LDI, SYSCALL = 3 instructions */
+        pb_sys(p, SYS_SLEEP, j->io_len, PB_NONE, PB_NONE);
     }
     while (pb_pos(p) < body_end) { pb_emit(p, NOP()); }
     pb_exit(p);

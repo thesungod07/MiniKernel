@@ -16,7 +16,6 @@ static void setup(const scheduler_t *s)
     sched_init(&cpu, s);
 }
 
-/* req(R_first); sleep; req(R_second); work; release both; exit(0) */
 static void two_step(prog_t *p, int first, int second)
 {
     pb_init(p);
@@ -67,7 +66,7 @@ int main(void)
 
         int dead[5];
         CHECK(dl_detect(&s, dead) == 0, "no deadlock with available (0,0,0)");
-        s.request[2][2] = 1;                                     /* P2 now also wants one C */
+        s.request[2][2] = 1;
         int n = dl_detect(&s, dead);
         CHECK(n == 4 && dead[0] == 1 && dead[1] == 2 && dead[2] == 3 && dead[3] == 4, "after P2 asks for one more C: P1, P2, P3, P4 are deadlocked");
 
@@ -83,6 +82,16 @@ int main(void)
         CHECK(dl_wfg_cycle(3, adj, cyc) == 3, "P0 -> P1 -> P2 -> P0 is a cycle of length 3");
         adj[2][0] = 0;
         CHECK(dl_wfg_cycle(3, adj, cyc) == 0, "remove one edge and there is no cycle");
+    }
+
+    printf("resource-allocation graph\n");
+    {
+        int rag[DL_MAXP + DL_MAXR][DL_MAXP + DL_MAXR] = {{0}};
+        int cycle[DL_MAXP + DL_MAXR] = {0};
+        rag[0][2] = 1; rag[2][1] = 1; rag[1][3] = 1; rag[3][0] = 1;
+        CHECK(dl_rag_cycle(2, 2, rag, cycle) > 0, "resource-allocation graph cycle is detected");
+        rag[3][0] = 0;
+        CHECK(dl_rag_cycle(2, 2, rag, cycle) == 0, "removing an allocation edge breaks the cycle");
     }
 
     printf("prevention helpers\n");
@@ -146,8 +155,8 @@ int main(void)
         pb_init(&b);
         pb_sys(&b, SYS_RES_REQUEST, 1, 1, PB_NONE);
         pb_sys(&b, SYS_SLEEP, 5, PB_NONE, PB_NONE);
-        pb_sys(&b, SYS_RES_REQUEST, 0, 1, PB_NONE);        /* lower than the R1 it holds: refused */
-        pb_exit_r0(&b);                                    /* exit code = the result of that request */
+        pb_sys(&b, SYS_RES_REQUEST, 0, 1, PB_NONE);
+        pb_exit_r0(&b);
         pb_spawn(&cpu, &a, 0, 1);
         pb_spawn(&cpu, &b, 0, 1);
         sched_start(&cpu);

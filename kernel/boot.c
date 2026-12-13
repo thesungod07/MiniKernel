@@ -28,13 +28,16 @@ int boot_system(cpu_t *c, const uint32_t *image, size_t n)
     printf("[kernel] loaded %zu words at 0x%04x\n", n, USER_BASE);
 
     printf("[kernel] stage 3: kernel init\n");
+    
     kernel_install_handlers(c);
+    
     c->timer_period = TIMER_PERIOD;
     c->base = USER_BASE;
     c->limit = RAM_WORDS - USER_BASE;
     c->pc = 0;
     c->mode = MODE_USER;
     c->int_enabled = true;
+    
     printf("[kernel] handlers installed, timer armed, dropping to user mode\n");
     return 0;
 }

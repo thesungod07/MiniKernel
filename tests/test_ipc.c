@@ -32,7 +32,7 @@ int main(void)
 
         pb_init(&cons);
         pb_emit(&cons, LDI(7, 0));
-        pb_emit(&cons, LDI(5, 0)); pb_emit(&cons, LDI(6, 1)); pb_emit(&cons, SUB(5, 6));   /* R5 = EOF marker */
+        pb_emit(&cons, LDI(5, 0)); pb_emit(&cons, LDI(6, 1)); pb_emit(&cons, SUB(5, 6));
         int loop = pb_pos(&cons);
         pb_sys(&cons, SYS_PIPE_READ, pipe, PB_NONE, PB_NONE);
         pb_emit(&cons, CMP(0, 5));
@@ -47,7 +47,7 @@ int main(void)
         int ploop = pb_pos(&prod);
         pb_emit(&prod, CMP(2, 3));
         int pjz = pb_emit(&prod, JZ(0));
-        pb_sys(&prod, SYS_PIPE_WRITE, pipe, PB_NONE, PB_NONE);          /* R2 is the value */
+        pb_sys(&prod, SYS_PIPE_WRITE, pipe, PB_NONE, PB_NONE);
         pb_emit(&prod, ADD(2, 4));
         pb_emit(&prod, JMP(ploop));
         pb_patch(&prod, pjz, JZ(pb_pos(&prod)));
@@ -69,7 +69,7 @@ int main(void)
         prog_t rcv, snd;
 
         pb_init(&rcv);
-        pb_sys(&rcv, SYS_MSG_RECV, q, 2, PB_NONE);  pb_emit(&rcv, ST(0, 100));     /* wants type 2 first */
+        pb_sys(&rcv, SYS_MSG_RECV, q, 2, PB_NONE);  pb_emit(&rcv, ST(0, 100));
         pb_sys(&rcv, SYS_MSG_RECV, q, 0, PB_NONE);  pb_emit(&rcv, ST(0, 101));
         pb_sys(&rcv, SYS_MSG_RECV, q, 0, PB_NONE);  pb_emit(&rcv, ST(0, 102));
         pb_exit(&rcv);
@@ -118,14 +118,14 @@ int main(void)
 
         pb_init(&a);
         pb_emit(&a, LDI(0, SYS_SIGACTION)); pb_emit(&a, LDI(1, SIGUSR1));
-        int h = pb_emit(&a, LDI(2, 0));                                   /* handler address, patched below */
+        int h = pb_emit(&a, LDI(2, 0));
         pb_emit(&a, SYSCALL());
         int loop = pb_pos(&a);
         pb_emit(&a, LD(2, 100)); pb_emit(&a, LDI(3, 0)); pb_emit(&a, CMP(2, 3));
-        pb_emit(&a, JZ(loop));                                            /* wait for the flag */
+        pb_emit(&a, JZ(loop));
         pb_emit(&a, MOV(1, 2)); pb_emit(&a, LDI(0, SYS_EXIT)); pb_emit(&a, SYSCALL());
         pb_patch(&a, h, LDI(2, pb_pos(&a)));
-        pb_emit(&a, LDI(2, 42)); pb_emit(&a, ST(2, 100));                 /* the handler sets the flag */
+        pb_emit(&a, LDI(2, 42)); pb_emit(&a, ST(2, 100));
         pb_emit(&a, LDI(0, SYS_SIGRETURN)); pb_emit(&a, SYSCALL());
 
         pb_init(&b);

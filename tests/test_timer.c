@@ -20,6 +20,8 @@ static void tick(cpu_t *c, int vec)
 static void reset(void)
 {
     cpu_init(&cpu);
+    cpu.base = 0;
+    cpu.limit = RAM_WORDS;
     ticks = 0;
     cpu.ivt[VEC_TIMER] = tick;
 }

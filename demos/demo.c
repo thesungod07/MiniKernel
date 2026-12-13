@@ -6,6 +6,8 @@
 #include "../kernel/deadlock.h"
 #include "../kernel/progbuild.h"
 #include "../kernel/threads.h"
+#include "../kernel/mm.h"
+#include "../kernel/shell.h"
 
 static void heading(const char *t) { printf("\n\n################ %s ################\n", t); }
 
@@ -157,6 +159,76 @@ int main(void)
 
     heading("11. Deadlock: detection and recovery");
     deadlock_demo();
+
+    heading("12. Processes: fork, exec, wait (through the shell)");
+    shell_init();
+    shell_exec("run forker");
+    shell_exec("sched rr");
+    shell_exec("start");
+    shell_exec("ps");
+    printf("  the parent (pid 1) forked a child, the child exec'd 'sum 10', and the parent exited with its exit code 55\n");
+
+    heading("13. Memory: fixed partitions (first, best, worst fit)");
+    {
+        int sizes[5] = { 100, 500, 200, 300, 600 };
+        int req[4] = { 212, 417, 112, 426 };
+        const char *names[3] = { "first", "best", "worst" };
+        fit_t fits[3] = { FIT_FIRST, FIT_BEST, FIT_WORST };
+        for (int f = 0; f < 3; f++)
+        {
+            fp_init(5, sizes);
+            printf("  %s fit:", names[f]);
+            for (int i = 0; i < 4; i++)
+            {
+                int part = fp_alloc(i + 1, req[i], fits[f]);
+                if (part < 0) printf("  %d waits", req[i]); else printf("  %d->%d", req[i], sizes[part]);
+            }
+            printf("   (internal fragmentation %d)\n", fp_internal_frag());
+        }
+    }
+
+    heading("14. Memory: variable partitions, external fragmentation, compaction");
+    vp_init(1000);
+    vp_alloc(1, 200, FIT_FIRST); vp_alloc(2, 300, FIT_FIRST); vp_alloc(3, 150, FIT_FIRST); vp_alloc(4, 100, FIT_FIRST);
+    printf("after allocating P1..P4:\n"); vp_print();
+    vp_free(2); vp_free(4);
+    printf("after freeing P2 and P4:\n"); vp_print();
+    printf("request for 400 words: %s\n", vp_alloc(5, 400, FIT_FIRST) < 0 ? "FAILS (external fragmentation)" : "ok");
+    printf("compaction moved %d words\n", vp_compact()); vp_print();
+    printf("request for 400 words again: base %d\n", vp_alloc(5, 400, FIT_FIRST));
+
+    heading("15. Paging: translation, TLB, copy-on-write");
+    {
+        pg_init(4, 8, 2);
+        int s = pg_create_empty_space(4);
+        pg_map(s, 0, 5); pg_map(s, 1, 6); pg_map(s, 2, 1); pg_map(s, 3, 2);
+        uint32_t phys;
+        printf("  page size 4, page table: 0->5, 1->6, 2->1, 3->2\n");
+        for (uint32_t la = 0; la < 16; la += 3)
+        {
+            pg_translate(s, la, 0, &phys);
+            printf("  logical %2u -> page %u, offset %u -> physical %u\n", la, la / 4, la % 4, phys);
+        }
+        pg_stats_t st = pg_stats();
+        printf("  TLB: %llu hits, %llu misses; effective access time at 80%% hits: %.0f ns\n",
+               (unsigned long long)st.tlb_hits, (unsigned long long)st.tlb_misses, pg_effective_access_time(0.8, 20, 100));
+
+        pg_init(4, 8, 4);
+        int parent = pg_create_space(3);
+        pg_write(parent, 0, 111);
+        int child = pg_fork_space(parent);
+        uint32_t v, pv;
+        printf("  fork: %d free frames before and after (no memory copied); page 0 frame parent=%d child=%d\n",
+               pg_free_frames(), pg_frame_of(parent, 0), pg_frame_of(child, 0));
+        pg_write(child, 0, 999);
+        pg_read(child, 0, &v); pg_read(parent, 0, &pv);
+        printf("  child writes 999: child sees %u, parent still sees %u; page 0 frames now parent=%d child=%d (copied on write)\n",
+               v, pv, pg_frame_of(parent, 0), pg_frame_of(child, 0));
+    }
+
+    heading("16. Buffering");
+    printf("  I/O 10, processing 6, copy 2 per block, 100 blocks: none %ld, single %ld, double %ld time units\n",
+           buf_simulate(BUF_NONE, 100, 10, 6, 2), buf_simulate(BUF_SINGLE, 100, 10, 6, 2), buf_simulate(BUF_DOUBLE, 100, 10, 6, 2));
 
     printf("\n");
     return 0;

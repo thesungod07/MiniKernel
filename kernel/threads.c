@@ -5,8 +5,6 @@
 #include <ucontext.h>
 #include "threads.h"
 
-/* ====================== user-level threads ====================== */
-
 #define UT_MAX 16
 #define UT_STACK (64 * 1024)
 
@@ -16,7 +14,7 @@ typedef struct
     void *stack;
     ut_fn fn;
     void *arg;
-    int state;              /* 0 unused, 1 ready, 2 finished */
+    int state;
 } ut_t;
 
 static ut_t th[UT_MAX];
@@ -28,7 +26,7 @@ static void ut_trampoline(void)
 {
     ut_t *t = &th[cur];
     t->fn(t->arg);
-    t->state = 2;           /* returning goes back to the scheduler through uc_link */
+    t->state = 2;
 }
 
 void ut_reset(void)
@@ -79,8 +77,6 @@ void ut_run(void)
     cur = -1;
 }
 
-/* ====================== kernel-level threads ====================== */
-
 typedef struct
 {
     volatile long *counter;
@@ -95,7 +91,7 @@ static void *kt_worker(void *p)
     {
         if (a->lock) { pthread_mutex_lock(a->lock); }
         long v = *a->counter;
-        if (!a->lock) { sched_yield(); }        /* widen the race window: read, get preempted, write */
+        if (!a->lock) { sched_yield(); }
         *a->counter = v + 1;
         if (a->lock) { pthread_mutex_unlock(a->lock); }
     }
@@ -115,8 +111,6 @@ long kt_counter_demo(int nthreads, int iters, int use_mutex)
     return counter;
 }
 
-/* ====================== thread pool ====================== */
-
 typedef struct { void (*fn)(void *); void *arg; } job_t;
 
 struct tpool
@@ -125,7 +119,7 @@ struct tpool
     int nworkers;
     job_t *queue;
     int cap, head, count;
-    int pending;            /* submitted but not yet finished */
+    int pending;
     int stop;
     pthread_mutex_t m;
     pthread_cond_t not_empty, not_full, idle;

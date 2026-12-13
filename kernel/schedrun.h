@@ -4,8 +4,6 @@
 #include <stdint.h>
 #include "sched.h"
 
-/* A job for the workload runner. burst = total instructions the job runs.
- * If io_len > 0 the job sleeps for io_len cycles after io_at instructions. */
 typedef struct
 {
     int arrival;
@@ -24,10 +22,8 @@ typedef struct
     uint64_t switches;
 } sched_stats_t;
 
-/* run the jobs under one scheduler on a fresh machine and collect statistics */
 int sched_run_workload(const scheduler_t *s, const job_t *jobs, int n, sched_stats_t *out, int verbose);
 
-/* run every scheduler in the list on the same jobs and print a comparison table */
 void sched_compare(const scheduler_t *const *list, int k, const job_t *jobs, int n);
 
 void sched_print_gantt(void);

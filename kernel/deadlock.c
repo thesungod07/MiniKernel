@@ -2,8 +2,6 @@
 #include <string.h>
 #include "deadlock.h"
 
-/* ================= algorithms ================= */
-
 static int need(const dl_state_t *s, int p, int r)
 {
     int n = s->max[p][r] - s->alloc[p][r];
@@ -45,7 +43,7 @@ int dl_request(dl_state_t *s, int p, const int req[])
     for (int r = 0; r < s->nr; r++) { if (req[r] > need(s, p, r)) { return -1; } }
     for (int r = 0; r < s->nr; r++) { if (req[r] > s->available[r]) { return -2; } }
 
-    dl_state_t trial = *s;                       /* pretend to grant it */
+    dl_state_t trial = *s;
     for (int r = 0; r < s->nr; r++)
     {
         trial.available[r] -= req[r];
@@ -67,7 +65,7 @@ int dl_detect(const dl_state_t *s, int deadlocked[])
     {
         bool holds = false;
         for (int r = 0; r < s->nr; r++) { if (s->alloc[i][r] > 0) { holds = true; } }
-        finish[i] = !holds;                      /* a process holding nothing cannot be in a deadlock */
+        finish[i] = !holds;
     }
 
     bool progress = true;
@@ -95,10 +93,18 @@ void dl_build_wfg(const dl_state_t *s, int adj[DL_MAXP][DL_MAXP])
 {
     memset(adj, 0, sizeof(int) * DL_MAXP * DL_MAXP);
     for (int i = 0; i < s->np; i++)
+    {
         for (int r = 0; r < s->nr; r++)
+        {
             if (s->request[i][r] > 0)
+            {
                 for (int j = 0; j < s->np; j++)
+                {
                     if (j != i && s->alloc[j][r] > 0) { adj[i][j] = 1; }
+                }
+            }
+        }
+    }
 }
 
 static int cycle_dfs(int u, int n, const int adj[DL_MAXP][DL_MAXP], int color[], int stack[], int *sp, int cycle[])
@@ -114,7 +120,7 @@ static int cycle_dfs(int u, int n, const int adj[DL_MAXP][DL_MAXP], int color[],
             int len = cycle_dfs(v, n, adj, color, stack, sp, cycle);
             if (len) { return len; }
         }
-        else if (color[v] == 1)                  /* back edge: a cycle, read it off the stack */
+        else if (color[v] == 1)
         {
             int k = *sp - 1;
             while (stack[k] != v) { k--; }
@@ -185,12 +191,10 @@ int dl_request_all_or_none(dl_state_t *s, int p, const int req[])
     return 0;
 }
 
-/* ================= kernel resource manager ================= */
-
 static dl_state_t rm;
 static int rm_mode;
 static int found;
-static char rm_chan;                       /* waiters sleep on this address */
+static char rm_chan;
 
 static int slot_of(const pcb_t *p) { return (int)(p - proc_table); }
 
@@ -207,7 +211,7 @@ static void sys_res_request(cpu_t *c)
 
     if (s >= DL_MAXP || rid < 0 || rid >= rm.nr || count <= 0) { c->reg[0] = (uint32_t)-1; return; }
 
-    for (int r = 0; r < rm.nr; r++) { rm.request[s][r] = 0; }     /* forget an earlier wait */
+    for (int r = 0; r < rm.nr; r++) { rm.request[s][r] = 0; }
 
     if (rm_mode == RM_ORDERED)
     {
@@ -232,9 +236,9 @@ static void sys_res_request(cpu_t *c)
     else { verdict = -2; }
 
     if (verdict == 0) { c->reg[0] = 0; return; }
-    if (verdict == -1) { c->reg[0] = (uint32_t)-1; return; }      /* more than the declared claim */
+    if (verdict == -1) { c->reg[0] = (uint32_t)-1; return; }
 
-    rm.request[s][rid] = count;                                   /* must wait: register what we want */
+    rm.request[s][rid] = count;
     block_and_retry(c);
 }
 
@@ -254,7 +258,6 @@ static void sys_res_release(cpu_t *c)
     sched_wake_all(&rm_chan);
 }
 
-/* when a process ends (normally or killed) everything it holds goes back */
 static void rm_on_exit(pcb_t *p)
 {
     int s = slot_of(p);
@@ -299,7 +302,6 @@ int rm_detect(int pids[])
 
 int rm_deadlocks_found(void) { return found; }
 
-/* the periodic monitor: detect, explain, recover */
 static void rm_monitor(cpu_t *c)
 {
     int dead[DL_MAXP];
@@ -324,7 +326,7 @@ static void rm_monitor(cpu_t *c)
             printf(" P%d\n", proc_table[cyc[0]].pid);
         }
 
-        int victim = dead[0], best = -1;                          /* cheapest victim: fewest units held */
+        int victim = dead[0], best = -1;
         for (int k = 0; k < n; k++)
         {
             int cost = 0;
@@ -332,8 +334,47 @@ static void rm_monitor(cpu_t *c)
             if (best < 0 || cost <= best) { best = cost; victim = dead[k]; }
         }
         printf("[deadlock] recovery: terminating P%d\n", proc_table[victim].pid);
-        sched_terminate(c, &proc_table[victim], -1);              /* the exit hook frees its resources */
+        sched_terminate(c, &proc_table[victim], -1);
     }
 }
 
 void rm_enable_monitor(uint64_t interval) { sched_set_monitor(rm_monitor, interval); }
+
+static int rag_visit(int n, const int adj[DL_MAXP + DL_MAXR][DL_MAXP + DL_MAXR], int u, int color[], int parent[], int cycle[], int *length)
+{
+    color[u] = 1;
+    for (int v = 0; v < n; v++)
+    {
+        if (!adj[u][v]) { continue; }
+        if (color[v] == 0)
+        {
+            parent[v] = u;
+            if (rag_visit(n, adj, v, color, parent, cycle, length)) { return 1; }
+        }
+        else if (color[v] == 1)
+        {
+            int tmp[DL_MAXP + DL_MAXR], count = 0;
+            tmp[count++] = v;
+            for (int x = u; x != v && x >= 0 && count < DL_MAXP + DL_MAXR; x = parent[x]) { tmp[count++] = x; }
+            tmp[count++] = v;
+            *length = count;
+            for (int i = 0; i < count; i++) { cycle[i] = tmp[count - 1 - i]; }
+            return 1;
+        }
+    }
+    color[u] = 2;
+    return 0;
+}
+
+int dl_rag_cycle(int np, int nr, const int adj[DL_MAXP + DL_MAXR][DL_MAXP + DL_MAXR], int cycle[])
+{
+    int n = np + nr, color[DL_MAXP + DL_MAXR] = { 0 }, parent[DL_MAXP + DL_MAXR];
+    if (np < 0 || nr < 0 || np > DL_MAXP || nr > DL_MAXR || n > DL_MAXP + DL_MAXR) { return 0; }
+    for (int i = 0; i < n; i++) { parent[i] = -1; }
+    int length = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (!color[i] && rag_visit(n, adj, i, color, parent, cycle, &length)) { return length; }
+    }
+    return 0;
+}

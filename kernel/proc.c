@@ -46,6 +46,11 @@ int proc_create(cpu_t *c, const uint32_t *image, size_t nwords, int priority, ui
     return p->pid;
 }
 
+int proc_alloc_pid(void)
+{
+    return next_pid++;
+}
+
 void context_save(cpu_t *c, pcb_t *p)
 {
     for (int i = 0; i < NREGS; i++) { p->reg[i] = c->reg[i]; }

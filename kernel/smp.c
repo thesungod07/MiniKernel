@@ -6,7 +6,6 @@
 #define CFS_LATENCY 20
 #define CFS_MIN_GRAN 2
 
-/* Linux's nice -> weight table (nice -20 .. +19); nice 0 = 1024 */
 static const unsigned prio_to_weight[40] = {
     88761, 71755, 56483, 46273, 36291, 29154, 23254, 18705, 14949, 11916,
      9548,  7620,  6100,  4904,  3906,  3121,  2501,  1991,  1586,  1277,
@@ -40,8 +39,6 @@ int smp_add_task(int arrival, int burst, int nice, int home_cpu, unsigned affini
 }
 
 const smp_task_t *smp_task(int i) { return (i >= 0 && i < ntasks) ? &tasks[i] : NULL; }
-
-/* ---------- helpers ---------- */
 
 static bool allowed(const smp_task_t *t, int k) { return t->affinity == 0 || ((t->affinity >> k) & 1u); }
 
@@ -85,7 +82,6 @@ static int least_loaded_for(const smp_config_t *cfg, const smp_task_t *t)
     return best < 0 ? 0 : best;
 }
 
-/* move a task between run queues, keeping its vruntime fair in the new queue */
 static void move_task(const smp_config_t *cfg, smp_task_t *t, int dst, uint64_t now)
 {
     if (cfg->cfs)
@@ -97,8 +93,6 @@ static void move_task(const smp_config_t *cfg, smp_task_t *t, int dst, uint64_t 
     t->cpu = dst;
     t->enq = now;
 }
-
-/* ---------- the simulation ---------- */
 
 void smp_run(const smp_config_t *cfg, smp_result_t *out)
 {
@@ -129,7 +123,6 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
 
     while (done < ntasks && t < limit)
     {
-        /* 1. arrivals */
         for (int i = 0; i < ntasks; i++)
         {
             smp_task_t *x = &tasks[i];
@@ -147,7 +140,6 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
             x->enq = t;
         }
 
-        /* 2. push migration: move one waiting task from the busiest to the idlest queue */
         if (cfg->percpu && cfg->push_interval > 0 && t > 0 && t % (uint64_t)cfg->push_interval == 0)
         {
             int busiest = 0, idlest = 0;
@@ -168,7 +160,6 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
             }
         }
 
-        /* 3. every CPU: finish an expired slice, then pick something to run */
         for (int k = 0; k < cfg->ncpus; k++)
         {
             if (running[k] >= 0 && slice_left[k] == 0)
@@ -184,7 +175,7 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
 
             for (int pass = 0; pass < 2 && pick < 0; pass++)
             {
-                if (pass == 0 && !prefer) { continue; }      /* pass 0 only exists for soft affinity */
+                if (pass == 0 && !prefer) { continue; }
                 for (int i = 0; i < ntasks; i++)
                 {
                     const smp_task_t *x = &tasks[i];
@@ -196,7 +187,7 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
                 }
             }
 
-            if (pick < 0 && cfg->percpu && cfg->pull)        /* idle pull: steal from the busiest other queue */
+            if (pick < 0 && cfg->percpu && cfg->pull)
             {
                 int src = -1, src_ready = 0;
                 for (int q = 0; q < cfg->ncpus; q++)
@@ -238,7 +229,6 @@ void smp_run(const smp_config_t *cfg, smp_result_t *out)
             else { slice_left[k] = cfg->quantum > 0 ? cfg->quantum : 1; }
         }
 
-        /* 4. run one tick on every busy CPU */
         for (int k = 0; k < cfg->ncpus; k++)
         {
             if (running[k] < 0) { continue; }

@@ -1,8 +1,6 @@
 #ifndef PROGBUILD_H
 #define PROGBUILD_H
 
-/* Tiny helpers for writing test programs for the simulated CPU. */
-
 #include <stdint.h>
 #include "../hw/isa.h"
 #include "proc.h"
@@ -32,7 +30,6 @@ static inline void pb_nops(prog_t *p, int k)
     for (int i = 0; i < k; i++) { pb_emit(p, NOP()); }
 }
 
-/* load the arguments that are not PB_NONE, then SYSCALL */
 static inline void pb_sys(prog_t *p, int num, int a1, int a2, int a3)
 {
     pb_emit(p, LDI(0, num));
@@ -42,13 +39,10 @@ static inline void pb_sys(prog_t *p, int num, int a1, int a2, int a3)
     pb_emit(p, SYSCALL());
 }
 
-/* exit: two instructions (LDI R0, SYSCALL); the exit code is whatever is in R1 */
 static inline void pb_exit(prog_t *p) { pb_sys(p, SYS_EXIT, PB_NONE, PB_NONE, PB_NONE); }
 
-/* exit with an explicit exit code: three instructions */
 static inline void pb_exit_code(prog_t *p, int code) { pb_sys(p, SYS_EXIT, code, PB_NONE, PB_NONE); }
 
-/* exit with the value currently in R0 as the exit code */
 static inline void pb_exit_r0(prog_t *p)
 {
     pb_emit(p, MOV(1, 0));
@@ -56,7 +50,6 @@ static inline void pb_exit_r0(prog_t *p)
     pb_emit(p, SYSCALL());
 }
 
-/* create a process from a program; arrival > 0 keeps it NEW until then */
 static inline int pb_spawn(cpu_t *c, const prog_t *p, int arrival, int priority)
 {
     int pid = proc_create(c, p->w, (size_t)p->n, priority, (uint64_t)p->n);

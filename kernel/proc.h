@@ -34,6 +34,7 @@ extern pcb_t *current_proc;
 
 void proc_init(void);
 int proc_create(cpu_t *c, const uint32_t *image, size_t nwords, int priority, uint64_t burst);
+int proc_alloc_pid(void);
 void context_save(cpu_t *c, pcb_t *p);
 void context_load(cpu_t *c, pcb_t *p);
 void context_switch(cpu_t *c, pcb_t *to);
